@@ -1,0 +1,92 @@
+name: Jenkins Root Pipeline
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  init:
+    name: Init
+    runs-on: ubuntu-latest
+    outputs:
+      pom-group-id: ${{ steps.maven-metadata.outputs.group_id }}
+      pom-version: ${{ steps.maven-metadata.outputs.version }}
+      build-release-version: ${{ steps.maven-metadata.outputs.release_version }}
+      git-tag-commit: ${{ steps.maven-metadata.outputs.git_tag_commit }}
+      is-snapshot: ${{ steps.maven-metadata.outputs.is_snapshot }}
+    steps:
+      # actions/checkout v5 pinned to commit fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09.
+      - name: Check out repository
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+
+      - name: Read Maven metadata
+        id: maven-metadata
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          git_tag_commit="$(git describe --tags --always)"
+          group_id=""
+          version=""
+
+          if [[ -f pom.xml ]]; then
+            if [[ -x ./mvnw ]]; then
+              mvn_cmd=(./mvnw)
+            else
+              mvn_cmd=(mvn)
+            fi
+
+            group_id="$("${mvn_cmd[@]}" -q -DforceStdout help:evaluate -Dexpression=project.groupId)"
+            version="$("${mvn_cmd[@]}" -q -DforceStdout help:evaluate -Dexpression=project.version)"
+          else
+            echo "No pom.xml found; Maven metadata outputs will be empty."
+          fi
+
+          release_version="${version%-SNAPSHOT}"
+          is_snapshot="false"
+          if [[ "${version}" == *-SNAPSHOT ]]; then
+            is_snapshot="true"
+          fi
+
+          {
+            echo "group_id=${group_id}"
+            echo "version=${version}"
+            echo "release_version=${release_version}"
+            echo "git_tag_commit=${git_tag_commit}"
+            echo "is_snapshot=${is_snapshot}"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Print initialization details
+        shell: bash
+        env:
+          VERSION_A: ${{ steps.maven-metadata.outputs.version }}
+          IS_SNAPSHOT: ${{ steps.maven-metadata.outputs.is_snapshot }}
+        run: |
+          echo "version_a: ${VERSION_A}"
+          echo "IS_SNAPSHOT type: boolean"
+          env | sort
+          echo "workflow inputs: ${{ toJson(inputs) }}"
+
+  build:
+    name: Build (disabled in Jenkins)
+    runs-on: ubuntu-latest
+    needs: init
+    if: ${{ vars.ENABLE_DISABLED_JENKINS_BUILD == 'true' }}
+    steps:
+      # actions/checkout v5 pinned to commit fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09.
+      - name: Check out repository
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+
+      - name: Build without tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -x ./mvnw ]]; then
+            ./mvnw -B clean package -DskipTests
+          else
+            mvn -B clean package -DskipTests
+          fi
