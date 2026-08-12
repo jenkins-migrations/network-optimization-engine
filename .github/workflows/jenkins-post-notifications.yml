@@ -1,0 +1,69 @@
+name: Jenkins Post Notifications
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      force_failure:
+        description: Force the deploy stage to fail
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-deploy:
+    name: Build and Deploy
+    runs-on: ubuntu-latest
+    steps:
+      - name: Build
+        run: |
+          echo "Building..."
+          echo "Build step"
+
+      - name: Stage Build finished
+        if: always()
+        run: echo "Stage Build finished"
+
+      - name: Stage Build was successful
+        if: success()
+        run: echo "Stage Build was successful"
+
+      - name: Stage Build failed
+        if: failure()
+        run: echo "Stage Build failed"
+
+      - name: Deploy
+        env:
+          FORCE_FAILURE: ${{ inputs.force_failure || 'false' }}
+        run: |
+          echo "Deploying..."
+          if [ "${FORCE_FAILURE}" = "true" ]; then
+            echo "Forced failure for testing"
+            exit 1
+          fi
+
+      - name: Pipeline finished
+        if: always()
+        run: echo "Pipeline finished"
+
+      - name: Pipeline succeeded
+        if: success()
+        run: |
+          echo "Pipeline succeeded"
+          {
+            echo "### Build Success"
+            echo "Build completed successfully: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Pipeline failed
+        if: failure()
+        run: |
+          echo "Pipeline failed"
+          {
+            echo "### Build Failed"
+            echo "Build failed: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+          } >> "$GITHUB_STEP_SUMMARY"
