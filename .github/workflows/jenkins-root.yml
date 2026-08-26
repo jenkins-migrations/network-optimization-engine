@@ -1,0 +1,66 @@
+name: Jenkins root pipeline
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  initialize:
+    name: Initialize Maven metadata
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        # actions/checkout v4.2.2
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+
+      - name: Read Maven and Git metadata
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="$(./mvnw org.apache.maven.plugins:maven-help-plugin:2.1.1:evaluate \
+            -Dexpression=project.version | grep -v '\[' | tail -1)"
+          group_id="$(./mvnw org.apache.maven.plugins:maven-help-plugin:2.1.1:evaluate \
+            -Dexpression=project.groupId | grep -v '\[' | tail -1)"
+          {
+            echo "POM_GROUP_ID=$group_id"
+            echo "POM_VERSION=$version"
+            echo "BUILD_RELEASE_VERSION=${version%-SNAPSHOT}"
+            echo "GIT_TAG_COMMIT=$(git describe --tags --always)"
+            echo "IS_SNAPSHOT=$([[ "$version" == *-SNAPSHOT ]] && echo true || echo false)"
+            echo "version_a=$version"
+          } >> "$GITHUB_ENV"
+
+      - name: Display initialization values
+        shell: bash
+        env:
+          WORKFLOW_INPUTS: ${{ toJSON(inputs) }}
+        run: |
+          echo "version_a: $version_a"
+          echo "IS_SNAPSHOT type: boolean"
+          env | sort
+          echo "Workflow inputs: $WORKFLOW_INPUTS"
+
+  build:
+    name: Build (disabled in Jenkins)
+    needs: initialize
+    if: ${{ false }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        # actions/checkout v4.2.2
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+
+      - name: Package without tests
+        run: ./mvnw -B clean package -DskipTests
+
+      - name: Archive JAR files
+        # actions/upload-artifact v4.6.2
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: jar
+          path: '**/target/*.jar'
+          if-no-files-found: error

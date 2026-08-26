@@ -1,0 +1,70 @@
+name: Jenkins post notifications
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      force_failure:
+        description: Force the deploy stage to fail
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-deploy:
+    name: Build and deploy
+    runs-on: ubuntu-latest
+    env:
+      FORCE_FAILURE: ${{ inputs.force_failure || vars.FORCE_FAILURE || 'false' }}
+    steps:
+      - name: Build
+        id: build
+        shell: bash
+        run: |
+          echo "Building..."
+          echo "Build step"
+
+      - name: Build stage always
+        if: ${{ always() }}
+        run: echo "Stage Build finished"
+
+      - name: Build stage success
+        if: ${{ steps.build.outcome == 'success' }}
+        run: echo "Stage Build was successful"
+
+      - name: Build stage failure
+        if: ${{ steps.build.outcome == 'failure' }}
+        run: echo "Stage Build failed"
+
+      - name: Deploy
+        if: ${{ steps.build.outcome == 'success' }}
+        shell: bash
+        run: |
+          echo "Deploying..."
+          if [[ "$FORCE_FAILURE" == "true" ]]; then
+            echo "Forced failure for testing" >&2
+            exit 1
+          fi
+
+      - name: Clean workspace
+        if: ${{ always() }}
+        shell: bash
+        run: |
+          echo "Pipeline finished"
+          find "$GITHUB_WORKSPACE" -mindepth 1 -maxdepth 1 -exec rm -rf -- {} +
+
+      - name: Pipeline success notification
+        if: ${{ success() }}
+        run: |
+          echo "Pipeline succeeded"
+          echo "Email intended for team@example.com: Build completed successfully: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+
+      - name: Pipeline failure notification
+        if: ${{ failure() }}
+        run: |
+          echo "Pipeline failed"
+          echo "Email intended for team@example.com: Build failed: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
